@@ -18,8 +18,8 @@ main{max-width:760px;margin:auto;padding:env(safe-area-inset-top) 14px calc(24px
 header{padding:22px 4px 14px;display:flex;justify-content:space-between;align-items:center}.brand{font-size:24px;font-weight:800}.sub,.muted{color:var(--muted);font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.stat,.panel{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:14px}.stat b{display:block;font-size:25px;margin-top:4px}
 nav{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0;border-bottom:1px solid var(--line)}nav button{border:0;background:none;color:var(--muted);padding:12px 2px;border-bottom:3px solid transparent;font-size:13px}nav button.active{color:var(--blue);border-color:var(--blue);font-weight:700}
-.page{display:none}.page.active{display:block}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.grow{flex:1}
-input,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}textarea{resize:vertical}
+.page{display:none!important}.page.active{display:grid!important}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.grow{flex:1}
+input,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}textarea{resize:vertical;white-space:pre-wrap;line-height:1.55}
 button{cursor:pointer}button:disabled{opacity:.45}.btn{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);padding:11px 13px;font-size:14px}.primary{background:var(--blue);border-color:var(--blue);color:white}.full{width:100%}
 .hide{display:none!important}.letters{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}.letters button{padding:7px 0;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--text);font-size:12px}.letters button.active{background:var(--blue);color:white}
 .word{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;justify-content:space-between}.word small{display:block;color:var(--muted);margin-top:4px}.tag{font-size:11px;color:var(--muted);background:var(--soft);border-radius:20px;padding:4px 7px}
@@ -37,7 +37,7 @@ button{cursor:pointer}button:disabled{opacity:.45}.btn{border:1px solid var(--li
 </section>
 <nav><button class="active" data-tab="add">添加单词</button><button data-tab="library">我的词库</button><button data-tab="test">每日测试</button><button data-tab="stats">学习统计</button></nav>
 <section class="page active stack" id="add">
- <div class="panel stack"><b>＋ 添加新单词</b><div class="muted">只收录你主动输入的单词。输入英文后自动查询中文释义。</div>
+ <div class="panel stack"><b>＋ 添加新单词</b><div class="muted">只收录你主动输入的单词。输入英文后查询词典，尽量展示不同词性和多条中文释义。</div>
   <div class="row"><input id="newword" placeholder="例如：abandon" autocomplete="off"><button class="btn primary" id="lookup">查词</button></div><div class="muted" id="lookupStatus"></div>
   <div id="meaningBox" class="stack hide"><label>中文释义（可修改）</label><textarea id="meaning" rows="3"></textarea><div class="row"><button class="btn primary grow" id="saveword">保存到词库</button><button class="btn" id="cancelword">取消</button></div></div>
  </div>
@@ -69,9 +69,47 @@ let weak=[...data.words].filter(w=>(w.errors||0)>0).sort((a,b)=>(b.errors||0)-(a
 $('weaklist').innerHTML=weak.length?weak.map(w=>`<div class="word"><div><b>${esc(w.word)}</b><small>${esc(w.meaning)}</small></div><span class="tag">${w.errors}次错误</span></div>`).join(''):'<p class="muted">暂无错题记录。</p>';renderLibrary();renderDaily();
 }
 let pending='';
+async function translateText(text){
+ try{
+  const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(text)+'&langpair=en|zh-CN');
+  if(!r.ok) return '';
+  const j=await r.json();
+  return String(j.responseData?.translatedText||'').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').trim();
+ }catch(e){return ''}
+}
 async function lookup(w){
-$('lookupStatus').textContent='正在查询中文释义…';
-try{let r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(w)+'&langpair=en|zh-CN');if(!r.ok)throw 0;let j=await r.json(),m=j.responseData?.translatedText||'';m=m.replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&');if(!m||m.toLowerCase()===w)throw 0;return m}catch(e){$('lookupStatus').textContent='查询失败。请检查网络，或手动输入中文释义。';return''}
+ $('lookupStatus').textContent='正在查询词典，整理不同词性和常见释义…';
+ const lines=[];
+ try{
+  const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w));
+  if(r.ok){
+   const entries=await r.json(), seen=new Set();
+   for(const entry of entries){
+    for(const meaning of (entry.meanings||[])){
+     const pos=meaning.partOfSpeech||'释义';
+     const defs=(meaning.definitions||[]).slice(0,3);
+     for(const d of defs){
+      const key=pos+'|'+d.definition;
+      if(seen.has(key))continue; seen.add(key);
+      const zh=await translateText(d.definition);
+      if(zh) lines.push('【'+pos+'】'+zh);
+      if(lines.length>=8)break;
+     }
+     if(lines.length>=8)break;
+    }
+    if(lines.length>=8)break;
+   }
+  }
+ }catch(e){}
+ const direct=await translateText(w);
+ if(direct) lines.unshift('【常见词义】'+direct);
+ const unique=[...new Set(lines)];
+ if(unique.length){
+  $('lookupStatus').textContent='已查询到多条释义。不同语境可能有不同译法，请核对后保存。';
+  return unique.join('\n');
+ }
+ $('lookupStatus').textContent='在线词典暂时无法返回完整释义。请检查网络，或手动填写中文释义。';
+ return '';
 }
 function prepare(w,m){pending=w;$('meaningBox').classList.remove('hide');$('meaning').value=m||'';$('meaning').focus()}
 $('lookup').onclick=async()=>{let w=norm($('newword').value);if(!/^[a-z][a-z'-]*$/.test(w))return alert('请输入有效英文单词。');let old=find(w);if(old){prepare(w,old.meaning);$('lookupStatus').textContent='该单词已存在，可修改释义。';return}let m=await lookup(w);prepare(w,m)};
@@ -91,8 +129,8 @@ document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{let w=find(b.
 document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('确定删除 '+b.dataset.del+'？')){data.words=data.words.filter(w=>w.word!==b.dataset.del);save();render()}});
 }
 $('search').oninput=renderLibrary;$('allletters').onclick=()=>{letter='全部';renderLibrary()};
-function tab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===t));if(t==='test')renderDaily();if(t==='stats')render()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+function tab(t){document.querySelectorAll('nav button').forEach(b=>{const on=b.dataset.tab===t;b.classList.toggle('active',on);b.setAttribute('aria-selected',on?'true':'false')});document.querySelectorAll('.page').forEach(p=>{const on=p.id===t;p.classList.toggle('active',on);p.style.display=on?'grid':'none'});if(t==='test')renderDaily();if(t==='stats')render()}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-tab]');if(b)tab(b.dataset.tab)});
 function makeDaily(){let pool=[...data.words],items=[];while(pool.length&&items.length<100){let weights=pool.map(w=>1+(w.errors||0)*2+Math.max(0,2-(w.correct||0))),sum=weights.reduce((a,b)=>a+b,0),r=Math.random()*sum,i=0;for(;i<pool.length-1;i++){r-=weights[i];if(r<0)break}items.push(pool.splice(i,1)[0].word)}data.daily={date:today(),items,index:0,results:[]};save()}
 function ensure(){if(!data.daily||data.daily.date!==today())makeDaily()}
 function renderDaily(){ensure();let d=data.daily,done=d.results.length,c=d.results.filter(x=>x.correct).length,w=done-c;$('tcount').textContent=done+'/'+d.items.length;$('tcorrect').textContent=c;$('twrong').textContent=w;$('testprogress').style.width=(d.items.length?done/d.items.length*100:0)+'%';$('testintro').textContent=data.words.length?`今日抽取 ${d.items.length} 个，剩余 ${d.items.length-done} 个。`:'请先添加单词。';$('starttest').disabled=!data.words.length||done>=d.items.length;$('starttest').textContent=done>=d.items.length?'今日测试已完成':done?'继续今日测试':'开始今日测试';$('finished').classList.toggle('hide',!(d.items.length&&done>=d.items.length));if(done>=d.items.length&&d.items.length)$('finishscore').textContent=`正确 ${c} 个，错误 ${w} 个，正确率 ${Math.round(c/d.items.length*100)}%。`}
