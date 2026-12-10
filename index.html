@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#315cba">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Word Master">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Word Master｜四六级单词本</title>
+<style>
+:root{color-scheme:light dark;--blue:#315cba;--bg:#f4f6fb;--card:#fff;--text:#182033;--muted:#68738a;--line:#e2e7f0;--soft:#edf1fa}
+@media(prefers-color-scheme:dark){:root{--bg:#111827;--card:#1d2738;--text:#edf2ff;--muted:#aab5c8;--line:#354156;--soft:#27344a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:760px;margin:auto;padding:env(safe-area-inset-top) 14px calc(24px + env(safe-area-inset-bottom))}
+header{padding:22px 4px 14px;display:flex;justify-content:space-between;align-items:center}.brand{font-size:24px;font-weight:800}.sub,.muted{color:var(--muted);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.stat,.panel{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:14px}.stat b{display:block;font-size:25px;margin-top:4px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0;border-bottom:1px solid var(--line)}nav button{border:0;background:none;color:var(--muted);padding:12px 2px;border-bottom:3px solid transparent;font-size:13px}nav button.active{color:var(--blue);border-color:var(--blue);font-weight:700}
+.page{display:none}.page.active{display:block}.stack{display:grid;gap:12px}.row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.grow{flex:1}
+input,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}textarea{resize:vertical}
+button{cursor:pointer}button:disabled{opacity:.45}.btn{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);padding:11px 13px;font-size:14px}.primary{background:var(--blue);border-color:var(--blue);color:white}.full{width:100%}
+.hide{display:none!important}.letters{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}.letters button{padding:7px 0;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--text);font-size:12px}.letters button.active{background:var(--blue);color:white}
+.word{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;justify-content:space-between}.word small{display:block;color:var(--muted);margin-top:4px}.tag{font-size:11px;color:var(--muted);background:var(--soft);border-radius:20px;padding:4px 7px}
+.progress{height:7px;background:var(--line);border-radius:8px;overflow:hidden}.progress span{display:block;height:100%;background:var(--blue)}
+.bigword{font-size:34px;font-weight:800;text-align:center;padding:22px 0;overflow-wrap:anywhere}.feedback{padding:12px;border-radius:10px;background:var(--soft);font-size:14px;line-height:1.6}
+.good{color:#159565}.bad{color:#d65c62}.center{text-align:center}.foot{text-align:center;color:var(--muted);font-size:11px;padding:24px 0}
+</style>
+</head>
+<body><main>
+<header><div><div class="brand">Word Master <span style="font-size:13px;color:var(--muted);font-weight:500">四六级</span></div><div class="sub">我的专属英语词汇库</div></div><div class="sub" id="date"></div></header>
+<section class="stats">
+ <div class="stat"><span class="muted">词库总量</span><b id="total">0</b></div>
+ <div class="stat"><span class="muted">累计答错</span><b id="errors">0</b></div>
+ <div class="stat"><span class="muted">薄弱词汇</span><b id="weak">0</b></div>
+</section>
+<nav><button class="active" data-tab="add">添加单词</button><button data-tab="library">我的词库</button><button data-tab="test">每日测试</button><button data-tab="stats">学习统计</button></nav>
+<section class="page active stack" id="add">
+ <div class="panel stack"><b>＋ 添加新单词</b><div class="muted">只收录你主动输入的单词。输入英文后自动查询中文释义。</div>
+  <div class="row"><input id="newword" placeholder="例如：abandon" autocomplete="off"><button class="btn primary" id="lookup">查词</button></div><div class="muted" id="lookupStatus"></div>
+  <div id="meaningBox" class="stack hide"><label>中文释义（可修改）</label><textarea id="meaning" rows="3"></textarea><div class="row"><button class="btn primary grow" id="saveword">保存到词库</button><button class="btn" id="cancelword">取消</button></div></div>
+ </div>
+ <div class="panel stack"><b>批量添加</b><div class="muted">每行一个英文单词，系统逐个查询释义。</div><textarea id="bulk" rows="4" placeholder="abandon&#10;ability&#10;abstract"></textarea><button class="btn" id="bulkgo">开始批量查词并添加</button><div class="muted" id="bulkstatus"></div></div>
+ <div class="muted">词库不预装陌生单词；四六级范围内的词汇均可自行添加。查词需要联网。</div>
+</section>
+<section class="page stack" id="library"><div class="panel stack"><b>我的单词 <span class="tag" id="libcount">0个</span></b><input id="search" placeholder="搜索英文或中文释义"><div class="letters" id="letters"></div><div class="row"><span class="muted grow">按首字母分类，字母内部 A-Z 排序</span><button class="btn" id="allletters">全部</button></div><div id="wordlist"></div><div id="emptylib" class="muted center">还没有单词，先去添加一些吧。</div></div></section>
+<section class="page stack" id="test"><div class="panel stack"><div class="row"><b class="grow">每日随机测试</b><span class="tag" id="testdate"></span></div><div class="row center"><div class="grow"><b id="tcount">0/100</b><div class="muted">今日进度</div></div><div class="grow"><b class="good" id="tcorrect">0</b><div class="muted">正确</div></div><div class="grow"><b class="bad" id="twrong">0</b><div class="muted">错误</div></div></div><div class="progress"><span id="testprogress" style="width:0"></span></div><div class="muted" id="testintro">每天最多抽取100个不同单词。词库不足100个时抽取全部。</div><button class="btn primary full" id="starttest">开始今日测试 / 继续测试</button><button class="btn full" id="resettest">重新生成今日测试（清除今日答题记录）</button>
+ <div id="testarea" class="stack hide"><div class="row"><span class="muted grow" id="questionnum"></span><span class="muted">写出中文释义</span></div><div class="bigword" id="questionword"></div><input id="answer" placeholder="请输入中文释义..." autocomplete="off"><button class="btn primary full" id="checkanswer">提交答案</button><div id="feedback" class="feedback hide"></div><div id="hintarea" class="feedback hide"><b>词义提示</b><div id="hinttext" style="margin-top:6px"></div></div><div class="row"><button class="btn grow" id="hintbtn">不会？获取提示</button><button class="btn grow" id="showanswer">查看正确答案</button></div><button class="btn primary full hide" id="nextquestion">下一题</button></div>
+ <div id="finished" class="feedback center hide"><b>🎉 今日测试完成！</b><div id="finishscore" style="margin:8px 0"></div><button class="btn" id="reviewweak">查看我的词库</button></div>
+ </div><div class="muted">次日重新抽取，测试名单不累积；错题和薄弱程度长期保留，并影响后续抽取概率。</div></section>
+<section class="page stack" id="stats"><div class="panel stack"><b>学习表现</b><div class="row"><div class="grow"><b style="font-size:25px" id="accuracy">—</b><div class="muted">总体正确率</div></div><div class="grow"><b style="font-size:25px" id="attempts">0</b><div class="muted">累计答题次数</div></div></div><div class="progress"><span id="accuracybar"></span></div></div><div class="panel"><b>薄弱词汇排行榜</b><div class="muted" style="margin:6px 0">错误越多，之后抽取概率越高。</div><div id="weaklist"></div></div><div class="panel"><b>数据管理</b><p class="muted">建议定期导出备份。数据保存在当前浏览器。</p><div class="stack"><button class="btn" id="export">导出全部数据（JSON）</button><label class="btn center">导入备份（JSON）<input id="importfile" type="file" accept=".json,application/json" class="hide"></label></div></div></section>
+<div class="foot">Word Master · 个人词汇学习系统 · 数据仅保存在本机浏览器</div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),KEY='word_master_pwa_v1';
+const today=()=>{let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const norm=s=>String(s||'').toLowerCase().trim(),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let data;try{data=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}if(!data||!Array.isArray(data.words))data={words:[],daily:null,history:[]};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('存储空间不足，请导出备份。')}};
+const find=w=>data.words.find(x=>norm(x.word)===norm(w));
+$('date').textContent=today();$('testdate').textContent=today();
+function totals(){let h=data.history||[],correct=h.filter(x=>x.correct).length;return{attempts:h.length,correct,errors:data.words.reduce((n,w)=>n+(w.errors||0),0),accuracy:h.length?Math.round(correct/h.length*100):0}}
+function render(){
+let s=totals();$('total').textContent=data.words.length;$('errors').textContent=s.errors;$('weak').textContent=data.words.filter(w=>(w.errors||0)>0).length;
+$('accuracy').textContent=s.attempts?s.accuracy+'%':'—';$('attempts').textContent=s.attempts;$('accuracybar').style.width=s.accuracy+'%';
+let weak=[...data.words].filter(w=>(w.errors||0)>0).sort((a,b)=>(b.errors||0)-(a.errors||0)).slice(0,15);
+$('weaklist').innerHTML=weak.length?weak.map(w=>`<div class="word"><div><b>${esc(w.word)}</b><small>${esc(w.meaning)}</small></div><span class="tag">${w.errors}次错误</span></div>`).join(''):'<p class="muted">暂无错题记录。</p>';renderLibrary();renderDaily();
+}
+let pending='';
+async function lookup(w){
+$('lookupStatus').textContent='正在查询中文释义…';
+try{let r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(w)+'&langpair=en|zh-CN');if(!r.ok)throw 0;let j=await r.json(),m=j.responseData?.translatedText||'';m=m.replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&');if(!m||m.toLowerCase()===w)throw 0;return m}catch(e){$('lookupStatus').textContent='查询失败。请检查网络，或手动输入中文释义。';return''}
+}
+function prepare(w,m){pending=w;$('meaningBox').classList.remove('hide');$('meaning').value=m||'';$('meaning').focus()}
+$('lookup').onclick=async()=>{let w=norm($('newword').value);if(!/^[a-z][a-z'-]*$/.test(w))return alert('请输入有效英文单词。');let old=find(w);if(old){prepare(w,old.meaning);$('lookupStatus').textContent='该单词已存在，可修改释义。';return}let m=await lookup(w);prepare(w,m)};
+$('newword').onkeydown=e=>{if(e.key==='Enter')$('lookup').click()};
+$('cancelword').onclick=()=>$('meaningBox').classList.add('hide');
+$('saveword').onclick=()=>{let m=$('meaning').value.trim();if(!pending||!m)return alert('请填写中文释义。');let old=find(pending);if(old)old.meaning=m;else data.words.push({word:pending,meaning:m,errors:0,correct:0,attempts:0});save();$('newword').value='';$('meaningBox').classList.add('hide');$('lookupStatus').textContent='保存成功！';pending='';render()};
+$('bulkgo').onclick=async()=>{let ws=[...new Set($('bulk').value.split(/[\\n,，;；\\s]+/).map(norm).filter(w=>/^[a-z][a-z'-]*$/.test(w)))];if(!ws.length)return alert('请输入单词');$('bulkgo').disabled=true;let n=0;for(let w of ws){if(find(w))continue;$('bulkstatus').textContent='查询 '+w+'…';let m=await lookup(w);if(m){data.words.push({word:w,meaning:m,errors:0,correct:0,attempts:0});save();n++}}$('bulkgo').disabled=false;$('bulk').value='';$('bulkstatus').textContent='新增 '+n+' 个单词。';render()};
+let letter='全部';
+function renderLibrary(){
+let q=norm($('search').value),words=[...data.words].sort((a,b)=>a.word.localeCompare(b.word));
+$('letters').innerHTML='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c=>`<button data-letter="${c}" class="${letter===c?'active':''}">${c}</button>`).join('');
+document.querySelectorAll('[data-letter]').forEach(b=>b.onclick=()=>{letter=b.dataset.letter;renderLibrary()});
+let list=words.filter(w=>(letter==='全部'||w.word.toUpperCase().startsWith(letter))&&(!q||norm(w.word).includes(q)||norm(w.meaning).includes(q)));
+$('libcount').textContent=list.length+'个';$('wordlist').innerHTML=list.map(w=>`<div class="word"><div class="grow"><b>${esc(w.word)}</b><small>${esc(w.meaning)}</small><small>答对 ${w.correct||0} · 答错 ${w.errors||0}</small></div><button class="btn" data-edit="${esc(w.word)}">编辑</button><button class="btn" data-del="${esc(w.word)}">删除</button></div>`).join('');
+$('emptylib').classList.toggle('hide',!!list.length);
+document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{let w=find(b.dataset.edit);$('newword').value=w.word;prepare(w.word,w.meaning);tab('add')});
+document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('确定删除 '+b.dataset.del+'？')){data.words=data.words.filter(w=>w.word!==b.dataset.del);save();render()}});
+}
+$('search').oninput=renderLibrary;$('allletters').onclick=()=>{letter='全部';renderLibrary()};
+function tab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===t));if(t==='test')renderDaily();if(t==='stats')render()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+function makeDaily(){let pool=[...data.words],items=[];while(pool.length&&items.length<100){let weights=pool.map(w=>1+(w.errors||0)*2+Math.max(0,2-(w.correct||0))),sum=weights.reduce((a,b)=>a+b,0),r=Math.random()*sum,i=0;for(;i<pool.length-1;i++){r-=weights[i];if(r<0)break}items.push(pool.splice(i,1)[0].word)}data.daily={date:today(),items,index:0,results:[]};save()}
+function ensure(){if(!data.daily||data.daily.date!==today())makeDaily()}
+function renderDaily(){ensure();let d=data.daily,done=d.results.length,c=d.results.filter(x=>x.correct).length,w=done-c;$('tcount').textContent=done+'/'+d.items.length;$('tcorrect').textContent=c;$('twrong').textContent=w;$('testprogress').style.width=(d.items.length?done/d.items.length*100:0)+'%';$('testintro').textContent=data.words.length?`今日抽取 ${d.items.length} 个，剩余 ${d.items.length-done} 个。`:'请先添加单词。';$('starttest').disabled=!data.words.length||done>=d.items.length;$('starttest').textContent=done>=d.items.length?'今日测试已完成':done?'继续今日测试':'开始今日测试';$('finished').classList.toggle('hide',!(d.items.length&&done>=d.items.length));if(done>=d.items.length&&d.items.length)$('finishscore').textContent=`正确 ${c} 个，错误 ${w} 个，正确率 ${Math.round(c/d.items.length*100)}%。`}
+let current,locked=false;
+function question(){ensure();let d=data.daily;if(d.index>=d.items.length)return finish();current=find(d.items[d.index]);if(!current){d.index++;save();return question()}locked=false;$('testarea').classList.remove('hide');$('finished').classList.add('hide');$('feedback').classList.add('hide');$('hintarea').classList.add('hide');$('nextquestion').classList.add('hide');$('checkanswer').classList.remove('hide');$('answer').disabled=false;$('answer').value='';$('questionnum').textContent=`第 ${d.index+1} / ${d.items.length} 题`;$('questionword').textContent=current.word;$('hintbtn').disabled=false;$('showanswer').disabled=false;$('answer').focus()}
+$('starttest').onclick=()=>{if(!data.words.length)return alert('先添加单词');ensure();if(data.daily.index>=data.daily.items.length)return finish();question()};
+function matches(a,b){let clean=s=>s.replace(/[，。；：、\\s]/g,'').toLowerCase();a=clean(a);b=clean(b);return !!a&&!!b&&(a.includes(b)||b.includes(a))}
+function submit(ok,shown){if(locked)return;locked=true;let input=$('answer').value.trim();if(!shown&&!input){locked=false;return alert('请输入中文释义，或查看答案。')}current.attempts=(current.attempts||0)+1;if(ok&&!shown)current.correct=(current.correct||0)+1;else current.errors=(current.errors||0)+1;data.history.push({word:current.word,correct:!!(ok&&!shown),date:today()});data.daily.results.push({word:current.word,correct:!!(ok&&!shown),shown:!!shown});data.daily.index=data.daily.results.length;save();$('feedback').classList.remove('hide');$('feedback').innerHTML=`<b class="${ok&&!shown?'good':'bad'}">${ok&&!shown?'✓ 回答正确':'✕ 记入薄弱词汇'}</b><div style="margin-top:6px">正确释义：${esc(current.meaning)}</div>${input?`<div>你的答案：${esc(input)}</div>`:''}${shown?'<div>查看答案，按未掌握记录。</div>':''}`;$('answer').disabled=true;$('checkanswer').classList.add('hide');$('nextquestion').classList.remove('hide');$('hintbtn').disabled=true;$('showanswer').disabled=true;renderDaily();render()}
+$('checkanswer').onclick=()=>{let a=$('answer').value.trim();if(!a)return alert('请输入中文释义。');submit(matches(a,current.meaning),false)};
+$('answer').onkeydown=e=>{if(e.key==='Enter')$('checkanswer').click()};
+$('showanswer').onclick=()=>submit(false,true);
+$('nextquestion').onclick=()=>data.daily.index>=data.daily.items.length?finish():question();
+$('hintbtn').onclick=async()=>{if(!current)return;$('hintarea').classList.remove('hide');$('hinttext').textContent='正在查询相关词语…';try{let r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(current.word));if(!r.ok)throw 0;let j=await r.json(),a=[];(j[0]?.meanings||[]).forEach(m=>(m.synonyms||[]).forEach(s=>{if(!a.includes(s))a.push(s)}));$('hinttext').textContent=a.length?'近义词线索：'+a.slice(0,8).join('、'):'暂未找到近义词，可以尝试词根联想或查看答案。'}catch(e){$('hinttext').textContent='在线提示暂不可用，可以尝试词根联想或查看答案。'}};
+function finish(){$('testarea').classList.add('hide');$('finished').classList.remove('hide');renderDaily()}
+$('resettest').onclick=()=>{if(confirm('重新生成今天测试会清除今天答题清单和进度，但保留长期错题统计。确定？')){makeDaily();$('testarea').classList.add('hide');renderDaily()}};
+$('reviewweak').onclick=()=>tab('library');
+$('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=u;a.download='WordMaster-backup-'+today()+'.json';a.click();URL.revokeObjectURL(u)};
+$('importfile').onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.words))throw 0;if(confirm('导入会替换现有数据，建议先备份。确定？')){data=d;save();render();alert('导入成功')}}catch(x){alert('备份文件无效')}e.target.value=''};
+ensure();render();
+})();
+</script>
+<script>if('serviceWorker' in navigator && location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script>
+</body></html>
