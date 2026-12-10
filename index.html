@@ -72,51 +72,80 @@ let pending='';
 async function translateText(text){
  try{
   const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(text)+'&langpair=en|zh-CN');
-  if(!r.ok) return '';
+  if(!r.ok)return '';
   const j=await r.json();
-  return String(j.responseData?.translatedText||'').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').trim();
+  return String(j.responseData?.translatedText||'')
+   .replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&')
+   .replace(/\s+/g,' ').trim();
  }catch(e){return ''}
 }
-async function lookup(w){
- $('lookupStatus').textContent='正在查询词典，整理不同词性和常见释义…';
- const lines=[];
+const POS_ABBR={
+ noun:'n.',verb:'v.',adjective:'adj.',adverb:'adv.',
+ preposition:'prep.',pronoun:'pron.',conjunction:'conj.',
+ interjection:'int.',determiner:'det.',exclamation:'int.',
+ numeral:'num.',particle:'part.',auxiliary:'aux.'
+};
+async function lookup(w,statusId='lookupStatus'){
+ const status=$(statusId);
+ if(status)status.textContent='正在查询单词释义…';
+ let pos=[];
  try{
   const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w));
   if(r.ok){
-   const entries=await r.json(), seen=new Set();
+   const entries=await r.json();
    for(const entry of entries){
     for(const meaning of (entry.meanings||[])){
-     const pos=meaning.partOfSpeech||'释义';
-     const defs=(meaning.definitions||[]).slice(0,3);
-     for(const d of defs){
-      const key=pos+'|'+d.definition;
-      if(seen.has(key))continue; seen.add(key);
-      const zh=await translateText(d.definition);
-      if(zh) lines.push('【'+pos+'】'+zh);
-      if(lines.length>=8)break;
-     }
-     if(lines.length>=8)break;
+     const abbr=POS_ABBR[meaning.partOfSpeech]||'';
+     if(abbr&&!pos.includes(abbr))pos.push(abbr);
     }
-    if(lines.length>=8)break;
    }
   }
  }catch(e){}
- const direct=await translateText(w);
- if(direct) lines.unshift('【常见词义】'+direct);
- const unique=[...new Set(lines)];
- if(unique.length){
-  $('lookupStatus').textContent='已查询到多条释义。不同语境可能有不同译法，请核对后保存。';
-  return unique.join('\n');
+ const zh=await translateText(w);
+ let concise=zh
+  .replace(/[.!?。！？]+$/,'')
+  .replace(/\s*[,，]\s*/g,'；')
+  .replace(/\s*;\s*/g,'；')
+  .replace(/(翻译由.*|由.*提供)$/,'')
+  .trim();
+ if(concise.length>90)concise=concise.slice(0,90).replace(/[，；、\s]+$/,'')+'…';
+ if(!concise){
+  if(status)status.textContent='暂时无法自动获取中文释义，可以先添加单词，之后再补充释义。';
+  return pos.length?pos.join('/')+' （待补充释义）':'待补充释义';
  }
- $('lookupStatus').textContent='在线词典暂时无法返回完整释义。请检查网络，或手动填写中文释义。';
- return '';
+ const label=pos.length?pos.join('/'):'';
+ if(status)status.textContent='查询完成。词性使用缩写显示，释义已精简；可在保存前自行修改。';
+ return (label?label+' ':'')+concise;
 }
 function prepare(w,m){pending=w;$('meaningBox').classList.remove('hide');$('meaning').value=m||'';$('meaning').focus()}
 $('lookup').onclick=async()=>{let w=norm($('newword').value);if(!/^[a-z][a-z'-]*$/.test(w))return alert('请输入有效英文单词。');let old=find(w);if(old){prepare(w,old.meaning);$('lookupStatus').textContent='该单词已存在，可修改释义。';return}let m=await lookup(w);prepare(w,m)};
 $('newword').onkeydown=e=>{if(e.key==='Enter')$('lookup').click()};
 $('cancelword').onclick=()=>$('meaningBox').classList.add('hide');
 $('saveword').onclick=()=>{let m=$('meaning').value.trim();if(!pending||!m)return alert('请填写中文释义。');let old=find(pending);if(old)old.meaning=m;else data.words.push({word:pending,meaning:m,errors:0,correct:0,attempts:0});save();$('newword').value='';$('meaningBox').classList.add('hide');$('lookupStatus').textContent='保存成功！';pending='';render()};
-$('bulkgo').onclick=async()=>{let ws=[...new Set($('bulk').value.split(/[\\n,，;；\\s]+/).map(norm).filter(w=>/^[a-z][a-z'-]*$/.test(w)))];if(!ws.length)return alert('请输入单词');$('bulkgo').disabled=true;let n=0;for(let w of ws){if(find(w))continue;$('bulkstatus').textContent='查询 '+w+'…';let m=await lookup(w);if(m){data.words.push({word:w,meaning:m,errors:0,correct:0,attempts:0});save();n++}}$('bulkgo').disabled=false;$('bulk').value='';$('bulkstatus').textContent='新增 '+n+' 个单词。';render()};
+$('bulkgo').onclick=async()=>{
+ const raw=$('bulk').value.trim();
+ const ws=[...new Set(raw.split(/[\n,，;；\s]+/).map(norm).filter(w=>/^[a-z][a-z'-]*$/.test(w)))];
+ if(!ws.length)return alert('请输入英文单词，每行一个或用空格、逗号分隔。');
+ $('bulkgo').disabled=true;
+ let added=0,skipped=0,failed=0;
+ try{
+  for(let i=0;i<ws.length;i++){
+   const w=ws[i];
+   if(find(w)){skipped++;continue}
+   $('bulkstatus').textContent='正在处理 '+(i+1)+'/'+ws.length+'：'+w;
+   let m='';
+   try{m=await lookup(w,'bulkstatus')}catch(e){m=''}
+   if(!m)m='待补充释义';
+   data.words.push({word:w,meaning:m,errors:0,correct:0,attempts:0});
+   save();added++;
+  }
+ }finally{
+  $('bulkgo').disabled=false;
+ }
+ $('bulk').value='';
+ $('bulkstatus').textContent='批量完成：新增 '+added+' 个，已存在跳过 '+skipped+' 个。'+(failed?'失败 '+failed+' 个。':'');
+ render();
+};
 let letter='全部';
 function renderLibrary(){
 let q=norm($('search').value),words=[...data.words].sort((a,b)=>a.word.localeCompare(b.word));
