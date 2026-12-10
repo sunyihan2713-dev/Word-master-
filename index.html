@@ -118,13 +118,39 @@ function cleanZhTerms(raw){
 
 async function translateSnippet(text){
   try{
+    // 使用支持多义词与完整词性解释的公开翻译接口
+    const r=await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&dt=bd&q=${encodeURIComponent(text)}`);
+    if(!r.ok)throw 0;
+    const j=await r.json();
+    const lines=[];
+    // j[1] 包含按词性分类的完整中文释义列表（如 noun: ['压力', '拉伤', '品种']）
+    if(Array.isArray(j[1]) && j[1].length>0){
+      for(const group of j[1]){
+        const posRaw=String(group[0]||'').toLowerCase();
+        const abbr=POS_ABBR[posRaw] || (posRaw ? posRaw.slice(0,4)+'.' : '');
+        const terms=Array.isArray(group[1]) ? group[1].slice(0,6) : [];
+        if(terms.length>0){
+          lines.push(abbr ? `${abbr} ${terms.join('；')}` : terms.join('；'));
+        }
+      }
+    }
+    // 如果没有返回分词性字典（比如词组或生僻词），取主翻译结果 j[0]
+    if(lines.length===0 && Array.isArray(j[0])){
+      const mainText=j[0].map(item=>item[0]).join('').trim();
+      if(mainText && mainText.toLowerCase()!==text.toLowerCase()){
+        lines.push(mainText);
+      }
+    }
+    if(lines.length>0) return lines.join('\n');
+  }catch(e){}
+
+  // 备用接口：MyMemory
+  try{
     const r=await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh-CN`);
-    if(!r.ok)return [];
+    if(!r.ok)return '';
     const j=await r.json();
     let results=[];
-    if(j.responseData?.translatedText){
-      results.push(...cleanZhTerms(j.responseData.translatedText));
-    }
+    if(j.responseData?.translatedText) results.push(...cleanZhTerms(j.responseData.translatedText));
     if(Array.isArray(j.matches)){
       for(const m of j.matches){
         if(m.translation && /[\u4e00-\u9fa5]/.test(m.translation)){
@@ -132,101 +158,25 @@ async function translateSnippet(text){
         }
       }
     }
-    return [...new Set(results)];
+    return [...new Set(results)].slice(0,6).join('；');
   }catch(e){
-    return [];
+    return '';
   }
 }
 
-// 全面且精简的查词引擎：覆盖所有词性 + 全部常见释义
+// 全面且精简的查词引擎：直接输出标准英汉词典级别的多词性完整释义
 async function lookup(w,statusId='lookupStatus'){
   const status=$(statusId);
-  if(status)status.textContent=`正在全面检索 ${w} 的所有词性与释义…`;
+  if(status)status.textContent=`正在检索 ${w} 的完整词性与释义…`;
 
-  // 1. 先获取单词本身在翻译库里的所有高频中文义项（作为基础全量词义池）
-  const baseTerms=(await translateSnippet(w)).filter(t=>t.toLowerCase()!==w.toLowerCase());
-
-  // 2. 从英文词典按词性（noun, verb, adj...）归类提取所有定义
-  const posGroups={}; // { 'n.': ['定义1', '定义2'], 'v.': [...] }
-  try{
-    const res=await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`);
-    if(res.ok){
-      const entries=await res.json();
-      for(const entry of entries){
-        for(const m of (entry.meanings||[])){
-          const abbr=POS_ABBR[m.partOfSpeech?.toLowerCase()] || (m.partOfSpeech ? m.partOfSpeech.slice(0,4)+'.' : '');
-          if(!abbr)continue;
-          if(!posGroups[abbr]) posGroups[abbr]=[];
-          for(const d of (m.definitions||[])){
-            if(d.definition && posGroups[abbr].length<5){
-              // 截取核心短语（去掉分号/括号后的长解释），避免冗长
-              let shortDef=d.definition.split(/[;(]/)[0].trim();
-              if(shortDef.length>45) shortDef=shortDef.slice(0,45);
-              if(shortDef && !posGroups[abbr].includes(shortDef)){
-                posGroups[abbr].push(shortDef);
-              }
-            }
-          }
-        }
-      }
-    }
-  }catch(e){}
-
-  const posKeys=Object.keys(posGroups);
-
-  // 如果英文词典没有收录该词，直接返回所有高频中文释义
-  if(posKeys.length===0){
-    if(baseTerms.length>0){
-      if(status)status.textContent='查询完成，已列出全部常见中文释义。';
-      return baseTerms.slice(0,8).join('；');
-    }
-    if(status)status.textContent='未找到该词释义，请手动输入。';
-    return '待补充释义';
+  const result=await translateSnippet(w);
+  if(result && result!=='待补充释义'){
+    if(status)status.textContent='查询完成，已展示全部词性与核心中文释义。';
+    return result;
   }
 
-  // 3. 针对每个词性，把英文核心释义合并成短句一次性翻译，确保每个词性下的所有意思都完整且简短
-  const lines=[];
-  const usedGlobal=new Set();
-
-  for(let i=0;i<posKeys.length;i++){
-    const pos=posKeys[i];
-    const defs=posGroups[pos];
-    // 把同词性下的多个短定义用分号拼在一起，一次请求翻译，既快又能覆盖所有含义
-    const queryStr=defs.join('; ');
-    let zhList=await translateSnippet(queryStr);
-
-    // 如果是第一个主要词性，把单词本身的直译高频词也补充进来，保证最核心意思不丢失
-    if(i===0 && baseTerms.length>0){
-      zhList=[...new Set([...baseTerms.slice(0,4), ...zhList])];
-    }
-
-    // 去重并过滤掉过长句子
-    const finalTerms=[];
-    for(const t of zhList){
-      if(!usedGlobal.has(t) && t.toLowerCase()!==w.toLowerCase()){
-        usedGlobal.add(t);
-        finalTerms.push(t);
-      }
-      if(finalTerms.length>=6)break; // 每个词性最多保留6个核心义项，全面又清爽
-    }
-
-    if(finalTerms.length>0){
-      lines.push(`${pos} ${finalTerms.join('；')}`);
-    }else if(baseTerms.length>0 && lines.length===0){
-      lines.push(`${pos} ${baseTerms.slice(0,5).join('；')}`);
-    }else{
-      lines.push(`${pos} （待补充）`);
-    }
-  }
-
-  // 如果还有单词直译里遗漏的高频意思，追加到第一行或单独补充
-  const extraBase=baseTerms.filter(t=>!usedGlobal.has(t)).slice(0,4);
-  if(extraBase.length>0 && lines.length>0){
-    lines[0]+='；'+extraBase.join('；');
-  }
-
-  if(status)status.textContent=`查询完成，已完整整理 ${lines.length} 个词性的全部核心释义。`;
-  return lines.join('\n');
+  if(status)status.textContent='未找到该词释义，请手动输入。';
+  return '待补充释义';
 }
 
 function prepare(w,m){
